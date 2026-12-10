@@ -1,0 +1,31 @@
+#!/bin/bash
+set -euo pipefail
+
+# Update packages and install Docker and Git
+apt-get update -y
+apt-get install -y docker.io git curl
+
+systemctl enable --now docker
+
+# Clone the Server Health Monitor repository from GitHub
+git clone https://github.com/nohelislam/server-health-monitor.git /opt/server-health-monitor
+cd /opt/server-health-monitor
+
+# Store Discord Webhook secret securely with root-only permissions
+cat << 'ENVEOF' > /opt/server-health-monitor/.env
+DISCORD_WEBHOOK_URL=${discord_webhook_url}
+ENVEOF
+chmod 600 /opt/server-health-monitor/.env
+
+# Build the Docker image
+docker build -t server-health-monitor .
+
+# Send a one-time provisioning confirmation to Discord
+curl -s -H "Content-Type: application/json" \
+  -d "{\"content\": \"☁️ **AWS EC2 Provisioned via Terraform!** Docker image built and health monitor scheduled on $(hostname -f).\"}" \
+  "${discord_webhook_url}"
+
+# Run initial health check and schedule every 5 minutes via Cron
+docker run --rm --env-file /opt/server-health-monitor/.env server-health-monitor >> /var/log/health-monitor.log 2>&1
+echo "*/5 * * * * root docker run --rm --env-file /opt/server-health-monitor/.env server-health-monitor >> /var/log/health-monitor.log 2>&1" > /etc/cron.d/health-monitor
+chmod 644 /etc/cron.d/health-monitor
